@@ -251,7 +251,7 @@ private fun HomeScreen(trackName: String, onBrowse: () -> Unit) {
 @Composable
 private fun SearchScreen(onBrowse: () -> Unit) {
     Column(
-        modifier = Modifier.fillMaxWidth().weight(1f).padding(22.dp),
+        modifier = Modifier.fillMaxSize().padding(22.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
         Text("Cari musik", fontSize = 29.sp, fontWeight = FontWeight.Bold)
