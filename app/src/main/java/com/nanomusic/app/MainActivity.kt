@@ -47,6 +47,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -84,6 +85,8 @@ private fun NanoMusicApp() {
         }
     }
     var selectedTab by remember { mutableIntStateOf(0) }
+    data class LocalTrack(val uri: Uri, val name: String)
+    val tracks = remember { mutableStateListOf<LocalTrack>() }
     var selectedUri by remember { mutableStateOf<Uri?>(null) }
     var trackName by remember { mutableStateOf("Pilih musik untuk mulai") }
     var isPlaying by remember { mutableStateOf(false) }
@@ -102,21 +105,33 @@ private fun NanoMusicApp() {
     }
 
     val audioPicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        if (uri != null) {
+        contract = ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris ->
+        uris.forEach { uri ->
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            }
+            val displayName = runCatching {
+                context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
+                    ?.use { cursor ->
+                        if (cursor.moveToFirst()) cursor.getString(0) else null
+                    }
+            }.getOrNull() ?: uri.lastPathSegment?.substringAfterLast('/') ?: "Audio pilihan"
+            if (tracks.none { it.uri == uri }) tracks.add(LocalTrack(uri, displayName))
+        }
+        uris.firstOrNull()?.let { uri ->
+            val track = tracks.firstOrNull { it.uri == uri }
             selectedUri = uri
-            trackName = uri.lastPathSegment
-                ?.substringAfterLast('/')
-                ?.substringAfterLast(':')
-                ?.substringBeforeLast('.')
-                ?.replace('_', ' ')
-                ?: "Audio pilihan"
+            trackName = track?.name ?: "Audio pilihan"
             player.setMediaItem(MediaItem.fromUri(uri))
             player.prepare()
             player.play()
         }
     }
+    val browseAudio: () -> Unit = { audioPicker.launch(arrayOf("audio/*")) }
 
     MaterialTheme {
         Surface(
@@ -152,9 +167,17 @@ private fun NanoMusicApp() {
                 when (selectedTab) {
                     0 -> HomeScreen(
                         trackName = trackName,
-                        onBrowse = { audioPicker.launch(arrayOf("audio/*")) }
+                        tracks = tracks,
+                        onPlayTrack = { track ->
+                            selectedUri = track.uri
+                            trackName = track.name
+                            player.setMediaItem(MediaItem.fromUri(track.uri))
+                            player.prepare()
+                            player.play()
+                        },
+                        onBrowse = browseAudio
                     )
-                    1 -> SearchScreen(onBrowse = { audioPicker.launch(arrayOf("audio/*")) })
+                    1 -> SearchScreen(onBrowse = browseAudio)
                     else -> LibraryScreen(
                         trackName = if (selectedUri == null) null else trackName,
                         onBrowse = { audioPicker.launch(arrayOf("audio/*")) }
@@ -197,7 +220,7 @@ private fun NanoMusicApp() {
 }
 
 @Composable
-private fun HomeScreen(trackName: String, onBrowse: () -> Unit) {
+private fun HomeScreen(trackName: String, tracks: List<LocalTrack>, onPlayTrack: (LocalTrack) -> Unit, onBrowse: () -> Unit) {
     LazyColumn(
         modifier = Modifier.fillMaxWidth().weight(1f),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 20.dp, vertical = 8.dp),
@@ -238,7 +261,19 @@ private fun HomeScreen(trackName: String, onBrowse: () -> Unit) {
             ) {
                 Icon(Icons.Default.FolderOpen, contentDescription = null)
                 Spacer(Modifier.width(8.dp))
-                Text("Pilih file musik", fontWeight = FontWeight.Bold)
+                Text("Upload Music", fontWeight = FontWeight.Bold)
+            }
+        }
+        item {
+            Text("Lagu di perangkat (${tracks.size})", fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        }
+        items(tracks.size) { index ->
+            val track = tracks[index]
+            Row(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(NanoSurface).clickable { onPlayTrack(track) }.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                MusicArtwork()
+                Spacer(Modifier.width(12.dp))
+                Text(track.name, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Icon(Icons.Default.PlayArrow, contentDescription = "Putar ${track.name}", tint = NanoGreen)
             }
         }
         item {
@@ -268,7 +303,7 @@ private fun SearchScreen(onBrowse: () -> Unit) {
 }
 
 @Composable
-private fun LibraryScreen(trackName: String?, onBrowse: () -> Unit) {
+private fun LibraryScreen(tracks: List<LocalTrack>, onPlayTrack: (LocalTrack) -> Unit, onBrowse: () -> Unit) {
     Column(
         modifier = Modifier.fillMaxWidth().weight(1f).padding(22.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
@@ -283,10 +318,18 @@ private fun LibraryScreen(trackName: String?, onBrowse: () -> Unit) {
             Spacer(Modifier.width(14.dp))
             Column {
                 Text("File musik", fontWeight = FontWeight.SemiBold)
-                Text(trackName ?: "Belum ada lagu dipilih", color = NanoMuted, fontSize = 12.sp)
+                Text("${tracks.size} lagu ditambahkan", color = NanoMuted, fontSize = 12.sp)
             }
         }
-        Text("Playlist dan lagu favorit akan hadir pada pengembangan berikutnya.", color = NanoMuted, fontSize = 13.sp)
+        tracks.forEach { track ->
+            Row(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(NanoSurface).clickable { onPlayTrack(track) }.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                MusicArtwork()
+                Spacer(Modifier.width(12.dp))
+                Text(track.name, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Icon(Icons.Default.PlayArrow, contentDescription = "Putar", tint = NanoGreen)
+            }
+        }
+        Text("Lagu yang dipilih akan tersedia selama akses file tetap diizinkan.", color = NanoMuted, fontSize = 13.sp)
     }
 }
 
