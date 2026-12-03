@@ -33,6 +33,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 
 private val Background = Color(0xFF090D0B)
@@ -55,6 +56,9 @@ private fun NanoMusicApp() {
     val context = LocalContext.current
     val tracks = remember { mutableStateListOf<LocalTrack>() }
     var libraryLoaded by remember { mutableStateOf(false) }
+    var selectedTrack by remember { mutableStateOf<LocalTrack?>(null) }
+    var isPlaying by remember { mutableStateOf(false) }
+    val player = remember { ExoPlayer.Builder(context).build() }
 
     LaunchedEffect(Unit) {
         val saved = context.getSharedPreferences("nano_music_library", android.content.Context.MODE_PRIVATE)
@@ -89,12 +93,16 @@ private fun NanoMusicApp() {
                 .edit().putString("tracks", array.toString()).apply()
         }
     }
-    var selectedTrack by remember { mutableStateOf<LocalTrack?>(null) }
-    var isPlaying by remember { mutableStateOf(false) }
-    val player = remember { ExoPlayer.Builder(context).build() }
 
     DisposableEffect(player) {
-        onDispose { player.release() }
+        val listener = object : Player.Listener {
+            override fun onIsPlayingChanged(playing: Boolean) { isPlaying = playing }
+        }
+        player.addListener(listener)
+        onDispose {
+            player.removeListener(listener)
+            player.release()
+        }
     }
 
     val picker = rememberLauncherForActivityResult(
@@ -103,16 +111,14 @@ private fun NanoMusicApp() {
         uris.forEach { uri ->
             runCatching {
                 context.contentResolver.takePersistableUriPermission(
-                    uri,
-                    android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
                 )
             }
             val title = context.contentResolver.query(
                 uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null
             )?.use { cursor ->
-                if (cursor.moveToFirst()) {
-                    cursor.getString(cursor.getColumnIndexOrThrow(OpenableColumns.DISPLAY_NAME))
-                } else null
+                if (cursor.moveToFirst()) cursor.getString(cursor.getColumnIndexOrThrow(OpenableColumns.DISPLAY_NAME))
+                else null
             } ?: "Unknown audio"
             if (tracks.none { it.uri == uri }) tracks.add(LocalTrack(uri, title))
         }
@@ -123,116 +129,164 @@ private fun NanoMusicApp() {
         player.setMediaItem(MediaItem.fromUri(track.uri))
         player.prepare()
         player.play()
-        isPlaying = true
     }
 
     MaterialTheme(
         colorScheme = darkColorScheme(
-            primary = Accent,
-            background = Background,
-            surface = SurfaceDark,
-            onBackground = MainText,
-            onSurface = MainText
+            primary = Accent, background = Background, surface = SurfaceDark,
+            onBackground = MainText, onSurface = MainText
         )
     ) {
-        Scaffold(
-            containerColor = Background,
-            bottomBar = {
-                if (selectedTrack != null) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().background(SurfaceDark).padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically
+        BoxWithConstraints(Modifier.fillMaxSize().background(Background)) {
+            val pcMode = maxWidth >= 840.dp
+            if (pcMode) {
+                Row(Modifier.fillMaxSize()) {
+                    Column(
+                        Modifier.width(236.dp).fillMaxHeight().background(Color(0xFF0D130F)).padding(24.dp),
+                        verticalArrangement = Arrangement.spacedBy(18.dp)
                     ) {
-                        Icon(Icons.Default.MusicNote, contentDescription = null, tint = Accent)
-                        Spacer(Modifier.width(10.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(selectedTrack?.title.orEmpty(), color = MainText, maxLines = 1)
-                            Text("Now playing", color = MutedText, style = MaterialTheme.typography.labelSmall)
+                        Text("NANO", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Black, color = MainText)
+                        Text("M U S I C", style = MaterialTheme.typography.labelMedium, color = Accent)
+                        Spacer(Modifier.height(12.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.LibraryMusic, contentDescription = null, tint = Accent)
+                            Spacer(Modifier.width(10.dp))
+                            Text("Your Library", color = MainText, fontWeight = FontWeight.SemiBold)
                         }
-                        IconButton(onClick = {
-                            if (isPlaying) player.pause() else player.play()
-                            isPlaying = !isPlaying
-                        }) {
-                            Icon(
-                                if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                                contentDescription = if (isPlaying) "Pause" else "Play",
-                                tint = Accent
-                            )
+                        Spacer(Modifier.weight(1f))
+                        Button(
+                            onClick = { picker.launch(arrayOf("audio/*")) },
+                            modifier = Modifier.fillMaxWidth().height(50.dp),
+                            shape = RoundedCornerShape(14.dp)
+                        ) {
+                            Icon(Icons.Default.Add, contentDescription = null)
+                            Spacer(Modifier.width(8.dp))
+                            Text("Upload Music")
                         }
+                        Text("PC MODE", color = MutedText, style = MaterialTheme.typography.labelSmall)
+                    }
+                    Column(Modifier.fillMaxSize().padding(horizontal = 36.dp, vertical = 28.dp)) {
+                        Text("Your music. Your space.", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold, color = MainText)
+                        Text("Kelola dan putar koleksi musikmu dari layar besar.", color = MutedText)
+                        Spacer(Modifier.height(28.dp))
+                        TrackLibrary(tracks, selectedTrack, ::playTrack) { track ->
+                            if (selectedTrack?.uri == track.uri) {
+                                player.pause()
+                                player.clearMediaItems()
+                                selectedTrack = null
+                            }
+                            tracks.remove(track)
+                        }
+                        PlayerBar(selectedTrack, isPlaying) {
+                            if (player.isPlaying) player.pause() else player.play()
+                        }
+                    }
+                }
+            } else {
+                Column(Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 22.dp)) {
+                    Text("NANO", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Black, color = MainText)
+                    Text("M U S I C", style = MaterialTheme.typography.labelMedium, color = Accent)
+                    Spacer(Modifier.height(24.dp))
+                    Text("Your music. Your space.", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = MainText)
+                    Text("Put your own music library in one place.", color = MutedText)
+                    Spacer(Modifier.height(18.dp))
+                    Button(
+                        onClick = { picker.launch(arrayOf("audio/*")) },
+                        modifier = Modifier.fillMaxWidth().height(54.dp),
+                        shape = RoundedCornerShape(16.dp)
+                    ) {
+                        Icon(Icons.Default.Add, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Upload Music")
+                    }
+                    Spacer(Modifier.height(22.dp))
+                    TrackLibrary(tracks, selectedTrack, ::playTrack) { track ->
+                        if (selectedTrack?.uri == track.uri) {
+                            player.pause()
+                            player.clearMediaItems()
+                            selectedTrack = null
+                        }
+                        tracks.remove(track)
+                    }
+                    PlayerBar(selectedTrack, isPlaying) {
+                        if (player.isPlaying) player.pause() else player.play()
                     }
                 }
             }
-        ) { padding ->
-            Column(
-                modifier = Modifier.fillMaxSize().padding(padding).padding(horizontal = 20.dp)
-            ) {
-                Spacer(Modifier.height(28.dp))
-                Text("NANO", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Black, color = MainText)
-                Text("M U S I C", style = MaterialTheme.typography.labelMedium, color = Accent)
-                Spacer(Modifier.height(28.dp))
-                Text("Your music. Your space.", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = MainText)
-                Text("Put your own music library in one place.", color = MutedText)
-                Spacer(Modifier.height(22.dp))
-                Button(
-                    onClick = { picker.launch(arrayOf("audio/*")) },
-                    modifier = Modifier.fillMaxWidth().height(54.dp),
-                    shape = RoundedCornerShape(16.dp)
-                ) {
-                    Icon(Icons.Default.Add, contentDescription = null)
-                    Spacer(Modifier.width(8.dp))
-                    Text("Upload Music")
-                }
-                Spacer(Modifier.height(26.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.LibraryMusic, contentDescription = null, tint = Accent)
-                    Spacer(Modifier.width(8.dp))
-                    Text("Your Library", color = MainText, fontWeight = FontWeight.Bold)
-                    Spacer(Modifier.weight(1f))
-                    Text("${tracks.size} tracks", color = MutedText, style = MaterialTheme.typography.labelMedium)
-                }
+        }
+    }
+}
+
+@Composable
+private fun TrackLibrary(
+    tracks: List<LocalTrack>,
+    selectedTrack: LocalTrack?,
+    onPlay: (LocalTrack) -> Unit,
+    onRemove: (LocalTrack) -> Unit
+) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Icon(Icons.Default.LibraryMusic, contentDescription = null, tint = Accent)
+        Spacer(Modifier.width(8.dp))
+        Text("Your Library", color = MainText, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.weight(1f))
+        Text("${tracks.size} tracks", color = MutedText, style = MaterialTheme.typography.labelMedium)
+    }
+    Spacer(Modifier.height(10.dp))
+    if (tracks.isEmpty()) {
+        Box(
+            Modifier.fillMaxWidth().weight(1f).background(SurfaceDark, RoundedCornerShape(18.dp)).padding(24.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Icon(Icons.Default.MusicNote, contentDescription = null, tint = MutedText, modifier = Modifier.size(36.dp))
                 Spacer(Modifier.height(10.dp))
-                if (tracks.isEmpty()) {
-                    Box(
-                        modifier = Modifier.fillMaxWidth().weight(1f).background(SurfaceDark, RoundedCornerShape(18.dp)).padding(24.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Icon(Icons.Default.MusicNote, contentDescription = null, tint = MutedText, modifier = Modifier.size(36.dp))
-                            Spacer(Modifier.height(10.dp))
-                            Text("Your library is empty", color = MainText, fontWeight = FontWeight.SemiBold)
-                            Text("Tap Upload Music to choose audio files.", color = MutedText)
-                        }
+                Text("Your library is empty", color = MainText, fontWeight = FontWeight.SemiBold)
+                Text("Tap Upload Music to choose audio files.", color = MutedText)
+            }
+        }
+    } else {
+        LazyColumn(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            items(tracks, key = { it.uri.toString() }) { track ->
+                Row(
+                    Modifier.fillMaxWidth().background(SurfaceDark, RoundedCornerShape(14.dp))
+                        .clickable { onPlay(track) }.padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Default.MusicNote, contentDescription = null, tint = Accent)
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(track.title, color = MainText, maxLines = 1)
+                        if (selectedTrack?.uri == track.uri) Text("Now playing", color = Accent, style = MaterialTheme.typography.labelSmall)
                     }
-                } else {
-                    LazyColumn(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        items(tracks, key = { it.uri.toString() }) { track ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth().background(SurfaceDark, RoundedCornerShape(14.dp))
-                                    .clickable { playTrack(track) }.padding(14.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(Icons.Default.MusicNote, contentDescription = null, tint = Accent)
-                                Spacer(Modifier.width(12.dp))
-                                Text(track.title, color = MainText, maxLines = 1, modifier = Modifier.weight(1f))
-                                Icon(Icons.Default.PlayArrow, contentDescription = "Play", tint = Accent)
-                                IconButton(onClick = {
-                                    if (selectedTrack?.uri == track.uri) {
-                                        player.pause()
-                                        selectedTrack = null
-                                        isPlaying = false
-                                    }
-                                    tracks.remove(track)
-                                }) {
-                                    Icon(Icons.Default.Delete, contentDescription = "Remove from library", tint = MutedText)
-                                }
-                            }
-                        }
+                    Icon(Icons.Default.PlayArrow, contentDescription = "Play", tint = Accent)
+                    IconButton(onClick = { onRemove(track) }) {
+                        Icon(Icons.Default.Delete, contentDescription = "Remove from library", tint = MutedText)
                     }
                 }
-                Spacer(Modifier.height(12.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlayerBar(track: LocalTrack?, isPlaying: Boolean, onToggle: () -> Unit) {
+    if (track != null) {
+        Row(
+            Modifier.fillMaxWidth().padding(top = 14.dp).background(SurfaceDark, RoundedCornerShape(16.dp)).padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(Icons.Default.MusicNote, contentDescription = null, tint = Accent)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(track.title, color = MainText, maxLines = 1)
+                Text("Now playing", color = MutedText, style = MaterialTheme.typography.labelSmall)
+            }
+            IconButton(onClick = onToggle) {
+                Icon(if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                    contentDescription = if (isPlaying) "Pause" else "Play", tint = Accent)
             }
         }
     }
