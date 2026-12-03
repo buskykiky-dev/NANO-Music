@@ -15,12 +15,17 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -49,6 +54,41 @@ class MainActivity : ComponentActivity() {
 private fun NanoMusicApp() {
     val context = LocalContext.current
     val tracks = remember { mutableStateListOf<LocalTrack>() }
+    var libraryLoaded by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        val saved = context.getSharedPreferences("nano_music_library", android.content.Context.MODE_PRIVATE)
+            .getString("tracks", "[]") ?: "[]"
+        val restored = withContext(Dispatchers.IO) {
+            runCatching {
+                val array = JSONArray(saved)
+                buildList {
+                    for (index in 0 until array.length()) {
+                        val item = array.optJSONObject(index) ?: continue
+                        val uri = Uri.parse(item.optString("uri"))
+                        val title = item.optString("title", "Unknown audio")
+                        val accessible = runCatching {
+                            context.contentResolver.openFileDescriptor(uri, "r")?.use { true } ?: false
+                        }.getOrDefault(false)
+                        if (accessible) add(LocalTrack(uri, title))
+                    }
+                }
+            }.getOrDefault(emptyList())
+        }
+        tracks.addAll(restored)
+        libraryLoaded = true
+    }
+
+    LaunchedEffect(tracks.size, libraryLoaded) {
+        if (libraryLoaded) {
+            val array = JSONArray()
+            tracks.forEach { track ->
+                array.put(JSONObject().put("uri", track.uri.toString()).put("title", track.title))
+            }
+            context.getSharedPreferences("nano_music_library", android.content.Context.MODE_PRIVATE)
+                .edit().putString("tracks", array.toString()).apply()
+        }
+    }
     var selectedTrack by remember { mutableStateOf<LocalTrack?>(null) }
     var isPlaying by remember { mutableStateOf(false) }
     val player = remember { ExoPlayer.Builder(context).build() }
@@ -178,6 +218,16 @@ private fun NanoMusicApp() {
                                 Spacer(Modifier.width(12.dp))
                                 Text(track.title, color = MainText, maxLines = 1, modifier = Modifier.weight(1f))
                                 Icon(Icons.Default.PlayArrow, contentDescription = "Play", tint = Accent)
+                                IconButton(onClick = {
+                                    if (selectedTrack?.uri == track.uri) {
+                                        player.pause()
+                                        selectedTrack = null
+                                        isPlaying = false
+                                    }
+                                    tracks.remove(track)
+                                }) {
+                                    Icon(Icons.Default.Delete, contentDescription = "Remove from library", tint = MutedText)
+                                }
                             }
                         }
                     }
