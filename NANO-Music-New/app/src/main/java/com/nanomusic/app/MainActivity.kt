@@ -234,7 +234,7 @@ private fun TrackLibrary(
     Spacer(Modifier.height(10.dp))
     if (tracks.isEmpty()) {
         Box(
-            Modifier.fillMaxWidth().weight(1f).background(SurfaceDark, RoundedCornerShape(18.dp)).padding(24.dp),
+            Modifier.fillMaxWidth().fillMaxHeight(0.65f).background(SurfaceDark, RoundedCornerShape(18.dp)).padding(24.dp),
             contentAlignment = Alignment.Center
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -246,7 +246,7 @@ private fun TrackLibrary(
         }
     } else {
         LazyColumn(
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.fillMaxWidth().fillMaxHeight(0.65f),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             items(tracks, key = { it.uri.toString() }) { track ->
