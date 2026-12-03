@@ -1,0 +1,11 @@
+{
+  "name": "NANO Music",
+  "short_name": "NANO Music",
+  "description": "Your music. Your space.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#090d0b",
+  "theme_color": "#090d0b",
+  "icons": []
+}
