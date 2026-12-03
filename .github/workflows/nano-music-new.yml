@@ -1,4 +1,4 @@
-name: NANO Music New - Build APK
+name: NANO Music - Release APK
 
 on:
   workflow_dispatch:
@@ -12,7 +12,7 @@ permissions:
   contents: read
 
 jobs:
-  build:
+  build-release:
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -54,12 +54,12 @@ jobs:
           java -version
           gradle --version
 
-      - name: Build debug APK
-        run: gradle --no-daemon assembleDebug
+      - name: Build signed release APK
+        run: gradle --no-daemon assembleRelease
 
-      - name: Upload APK
+      - name: Upload installable APK
         uses: actions/upload-artifact@v4
         with:
-          name: NANO-Music-New-debug
-          path: NANO-Music-New/app/build/outputs/apk/debug/app-debug.apk
+          name: NANO-Music-Release
+          path: NANO-Music-New/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
